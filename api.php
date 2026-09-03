@@ -1,16 +1,23 @@
 <?php
+// CORS Header สำหรับ API
+header("Access-Control-Allow-Origin: *");
+header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With");
+header("Content-Type: application/json; charset=UTF-8");
 require_once 'db.php';
 
-$method = $_SERVER['REQUEST_METHOD'];
 $action = isset($_GET['action']) ? $_GET['action'] : '';
 
-// อ่านข้อมูล JSON ที่ส่งมาจาก Android App (POST Request Body)
+// อ่านข้อมูล JSON Request Body
 $input_data = json_decode(file_get_contents('php://input'), true);
 if (!$action && isset($input_data['action'])) {
     $action = $input_data['action'];
 }
 
 switch ($action) {
+    case 'check_device_status':
+        handleCheckDeviceStatus($pdo);
+        break;
+
     case 'save_record':
         handleSaveRecord($pdo, $input_data);
         break;
@@ -21,14 +28,49 @@ switch ($action) {
 
     default:
         http_response_code(400);
-        echo json_encode([
-            "status" => "error", 
-            "message" => "Invalid action"
-        ], JSON_UNESCAPED_UNICODE);
+        echo json_encode(["status" => "error", "message" => "Invalid action"], JSON_UNESCAPED_UNICODE);
         break;
 }
 
-// ฟังก์ชันบันทึกเวลาเข้า-ออกงาน
+// 1. ตรวจสอบสถานะการอนุมัติอุปกรณ์จาก Admin
+function handleCheckDeviceStatus($pdo) {
+    $device_id = isset($_GET['device_id']) ? trim($_GET['device_id']) : '';
+
+    if (empty($device_id)) {
+        http_response_code(400);
+        echo json_encode(["status" => "error", "message" => "ไม่ได้ระบุ device_id"], JSON_UNESCAPED_UNICODE);
+        return;
+    }
+
+    try {
+        $stmt = $pdo->prepare("SELECT user_id, user_name FROM users_devices WHERE device_id = :device_id LIMIT 1");
+        $stmt->execute([':device_id' => $device_id]);
+        $row = $stmt->fetch();
+
+        if ($row) {
+            echo json_encode([
+                "status"  => "success",
+                "message" => "อุปกรณ์ได้รับอนุมัติเรียบร้อย",
+                "data"    => [
+                    "is_registered" => true,
+                    "user_id"       => $row['user_id'],
+                    "user_name"     => $row['user_name']
+                ]
+            ], JSON_UNESCAPED_UNICODE);
+        } else {
+            echo json_encode([
+                "status"  => "error",
+                "message" => "เครื่องนี้ยังไม่ได้ลงทะเบียน กรุณาติดต่อ Admin",
+                "data"    => [ "is_registered" => false ]
+            ], JSON_UNESCAPED_UNICODE);
+        }
+    } catch (PDOException $e) {
+        http_response_code(500);
+        echo json_encode(["status" => "error", "message" => "Error: " . $e->getMessage()], JSON_UNESCAPED_UNICODE);
+    }
+}
+
+// 2. บันทึกเวลาเข้า-ออกงาน (ตรวจสอบสิทธิ์อุปกรณ์ก่อนบันทึก)
 function handleSaveRecord($pdo, $data) {
     if (!$data) {
         http_response_code(400);
@@ -36,26 +78,45 @@ function handleSaveRecord($pdo, $data) {
         return;
     }
 
-    $user_id         = isset($data['user_id']) ? $data['user_id'] : 'EMP001';
+    $device_id       = isset($data['device_id']) ? trim($data['device_id']) : '';
     $type            = isset($data['type']) ? $data['type'] : '';
     $latitude        = isset($data['latitude']) ? floatval($data['latitude']) : 0.0;
     $longitude       = isset($data['longitude']) ? floatval($data['longitude']) : 0.0;
     $distance_meters = isset($data['distance_meters']) ? floatval($data['distance_meters']) : 0.0;
 
-    if (!in_array($type, ['CHECK_IN', 'CHECK_OUT'])) {
+    if (empty($device_id)) {
         http_response_code(400);
-        echo json_encode(["status" => "error", "message" => "Type ต้องเป็น CHECK_IN หรือ CHECK_OUT เท่านั้น"], JSON_UNESCAPED_UNICODE);
+        echo json_encode(["status" => "error", "message" => "ไม่ได้ระบุ device_id"], JSON_UNESCAPED_UNICODE);
         return;
     }
 
+    // ตรวจสอบว่า device_id นี้ได้รับอนุมัติจาก Admin หรือไม่
     try {
+        $stmt_check = $pdo->prepare("SELECT user_id, user_name FROM users_devices WHERE device_id = :device_id LIMIT 1");
+        $stmt_check->execute([':device_id' => $device_id]);
+        $device_info = $stmt_check->fetch();
+
+        if (!$device_info) {
+            http_response_code(403);
+            echo json_encode([
+                "status"  => "error",
+                "message" => "ปฏิเสธการบันทึก: เครื่องยังไม่ได้ลงทะเบียนกับ Admin"
+            ], JSON_UNESCAPED_UNICODE);
+            return;
+        }
+
+        $user_id   = $device_info['user_id'];
+        $user_name = $device_info['user_name'];
+
         $stmt = $pdo->prepare("
-            INSERT INTO attendance_logs (user_id, type, latitude, longitude, distance_meters) 
-            VALUES (:user_id, :type, :latitude, :longitude, :distance_meters)
+            INSERT INTO attendance_logs (user_id, user_name, device_id, type, latitude, longitude, distance_meters)
+            VALUES (:user_id, :user_name, :device_id, :type, :latitude, :longitude, :distance_meters)
         ");
-        
+
         $stmt->execute([
             ':user_id'         => $user_id,
+            ':user_name'       => $user_name,
+            ':device_id'       => $device_id,
             ':type'            => $type,
             ':latitude'        => $latitude,
             ':longitude'       => $longitude,
@@ -64,7 +125,6 @@ function handleSaveRecord($pdo, $data) {
 
         $last_id = $pdo->lastInsertId();
 
-        // ดึงข้อมูลแถวล่าสุดที่เพิ่งสร้าง
         $stmt_fetch = $pdo->prepare("SELECT * FROM attendance_logs WHERE id = :id");
         $stmt_fetch->execute([':id' => $last_id]);
         $inserted_row = $stmt_fetch->fetch();
@@ -77,26 +137,22 @@ function handleSaveRecord($pdo, $data) {
 
     } catch (PDOException $e) {
         http_response_code(500);
-        echo json_encode([
-            "status" => "error", 
-            "message" => "เกิดข้อผิดพลาดในการบันทึกข้อมูล: " . $e->getMessage()
-        ], JSON_UNESCAPED_UNICODE);
+        echo json_encode(["status" => "error", "message" => "Error: " . $e->getMessage()], JSON_UNESCAPED_UNICODE);
     }
 }
 
-// ฟังก์ชันดึงประวัติการลงเวลา
+// 3. ดึงประวัติการลงเวลา
 function handleGetHistory($pdo) {
-    $user_id = isset($_GET['user_id']) ? $_GET['user_id'] : 'EMP001';
+    $device_id = isset($_GET['device_id']) ? trim($_GET['device_id']) : '';
 
     try {
         $stmt = $pdo->prepare("
-            SELECT id, user_id, type, latitude, longitude, distance_meters, created_at 
-            FROM attendance_logs 
-            WHERE user_id = :user_id 
-            ORDER BY created_at DESC 
+            SELECT * FROM attendance_logs
+            WHERE device_id = :device_id
+            ORDER BY created_at DESC
             LIMIT 50
         ");
-        $stmt->execute([':user_id' => $user_id]);
+        $stmt->execute([':device_id' => $device_id]);
         $rows = $stmt->fetchAll();
 
         echo json_encode([
@@ -106,10 +162,7 @@ function handleGetHistory($pdo) {
 
     } catch (PDOException $e) {
         http_response_code(500);
-        echo json_encode([
-            "status" => "error", 
-            "message" => "ไม่สามารถดึงข้อมูลได้: " . $e->getMessage()
-        ], JSON_UNESCAPED_UNICODE);
+        echo json_encode(["status" => "error", "message" => "Error: " . $e->getMessage()], JSON_UNESCAPED_UNICODE);
     }
 }
 ?>

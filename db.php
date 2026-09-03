@@ -1,10 +1,9 @@
 <?php
-header("Content-Type: application/json; charset=UTF-8");
-
+// db.php: ทำหน้าที่เชื่อมต่อ MySQL PDO เท่านั้น
 $host     = "localhost";
 $db_name  = "work_attendance";
-$username = "root";       // ปรับเป็น Username ของ MySQL (ค่าเริ่มต้น XAMPP คือ root)
-$password = "";           // ปรับเป็น Password ของ MySQL (ค่าเริ่มต้น XAMPP คือค่าว่าง)
+$username = "root";
+$password = "";
 $charset  = "utf8mb4";
 
 $dsn = "mysql:host=$host;dbname=$db_name;charset=$charset";
@@ -18,10 +17,6 @@ try {
     $pdo = new PDO($dsn, $username, $password, $options);
 } catch (\PDOException $e) {
     http_response_code(500);
-    echo json_encode([
-        "status" => "error", 
-        "message" => "ไม่สามารถเชื่อมต่อฐานข้อมูลได้: " . $e->getMessage()
-    ], JSON_UNESCAPED_UNICODE);
-    exit;
+    die("Database connection failed: " . $e->getMessage());
 }
 ?>
