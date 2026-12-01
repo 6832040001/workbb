@@ -243,37 +243,65 @@ function formatLeaveDays($days): string {
     return (fmod($val, 1.0) == 0.0) ? (string)(int)$val : number_format($val, 1);
 }
 
+function formatThaiMonth(string $ym): string {
+    if (!preg_match('/^(\d{4})-(\d{2})$/', $ym, $m)) {
+        return $ym;
+    }
+    $months = [
+        '01' => 'มกราคม', '02' => 'กุมภาพันธ์', '03' => 'มีนาคม',
+        '04' => 'เมษายน', '05' => 'พฤษภาคม', '06' => 'มิถุนายน',
+        '07' => 'กรกฎาคม', '08' => 'สิงหาคม', '09' => 'กันยายน',
+        '10' => 'ตุลาคม', '11' => 'พฤศจิกายน', '12' => 'ธันวาคม',
+    ];
+    $beYear = (int)$m[1] + 543;
+    return ($months[$m[2]] ?? $m[2]) . ' ' . $beYear;
+}
+
+function formatThaiDateShort(string $ymd): string {
+    if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $ymd, $m)) {
+        return $ymd;
+    }
+    $months = [
+        '01' => 'ม.ค.', '02' => 'ก.พ.', '03' => 'มี.ค.',
+        '04' => 'เม.ย.', '05' => 'พ.ค.', '06' => 'มิ.ย.',
+        '07' => 'ก.ค.', '08' => 'ส.ค.', '09' => 'ก.ย.',
+        '10' => 'ต.ค.', '11' => 'พ.ย.', '12' => 'ธ.ค.',
+    ];
+    $beYear = (int)$m[1] + 543;
+    return (int)$m[3] . ' ' . ($months[$m[2]] ?? $m[2]) . ' ' . $beYear;
+}
+
 function renderAdminNavbar(string $activePage): void {
     $isAdmin   = ($activePage === 'admin');
     $isLeaves  = ($activePage === 'leaves');
     $isSummary = ($activePage === 'summary');
     ?>
-    <nav class="navbar navbar-expand-lg navbar-dark bg-primary shadow-sm mb-4">
+    <nav class="navbar navbar-expand-lg navbar-dark bg-primary shadow-sm mb-4 d-print-none">
         <div class="container">
-            <a class="navbar-brand fw-bold" href="admin.php">🛠️ ระบบจัดการลงเวลาพนักงาน</a>
+            <a class="navbar-brand fw-bold text-nowrap" href="admin.php">🛠️ ระบบลงเวลาพนักงาน</a>
             <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav">
                 <span class="navbar-toggler-icon"></span>
             </button>
             <div class="collapse navbar-collapse" id="mainNav">
                 <ul class="navbar-nav ms-auto align-items-lg-center gap-1">
                     <li class="nav-item me-lg-2">
-                        <span class="badge bg-light text-dark fw-normal px-2 py-2">
-                            🕒 เวลาไทย (UTC+7): <?= date('d/m/Y H:i') ?> น.
+                        <span class="badge bg-light text-dark fw-normal px-2 py-2 text-nowrap">
+                            🕒 เวลาไทย: <?= date('d/m/Y H:i') ?> น.
                         </span>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link <?= $isAdmin ? 'active fw-bold bg-white text-primary rounded px-3' : 'text-white px-3' ?>" href="admin.php">
-                            ⚙️ จัดการผู้ใช้ / ยศ / เวลางาน
+                        <a class="nav-link text-nowrap <?= $isAdmin ? 'active fw-bold bg-white text-primary rounded px-3' : 'text-white px-3' ?>" href="admin.php">
+                            ⚙️ จัดการผู้ใช้ &amp; เวลางาน
                         </a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link <?= $isLeaves ? 'active fw-bold bg-white text-primary rounded px-3' : 'text-white px-3' ?>" href="leaves.php">
-                            📝 บันทึกการลา / ป่วย / กิจ
+                        <a class="nav-link text-nowrap <?= $isLeaves ? 'active fw-bold bg-white text-primary rounded px-3' : 'text-white px-3' ?>" href="leaves.php">
+                            📝 บันทึกการลา
                         </a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link <?= $isSummary ? 'active fw-bold bg-white text-primary rounded px-3' : 'text-white px-3' ?>" href="summary.php">
-                            📊 สรุปเข้า-ออกงาน &amp; คนเข้าสาย
+                        <a class="nav-link text-nowrap <?= $isSummary ? 'active fw-bold bg-white text-primary rounded px-3' : 'text-white px-3' ?>" href="summary.php">
+                            📊 สรุปเข้า-ลา-มาสาย
                         </a>
                     </li>
                 </ul>
