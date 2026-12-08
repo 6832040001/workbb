@@ -1,9 +1,11 @@
 <?php
+date_default_timezone_set('Asia/Bangkok');
 // CORS Header สำหรับ API
 //header("Access-Control-Allow-Origin: *");
 //header("Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With");
 header("Content-Type: application/json; charset=UTF-8");
 require_once 'db.php';
+$pdo->exec("SET time_zone = '+07:00'");
 
 $action = isset($_GET['action']) ? $_GET['action'] : '';
 
@@ -43,7 +45,7 @@ function handleCheckDeviceStatus($pdo) {
     }
 
     try {
-        $stmt = $pdo->prepare("SELECT user_id, user_name FROM users_devices WHERE device_id = :device_id LIMIT 1");
+        $stmt = $pdo->prepare("SELECT user_id, user_name, role FROM users_devices WHERE device_id = :device_id LIMIT 1");
         $stmt->execute([':device_id' => $device_id]);
         $row = $stmt->fetch();
 
@@ -54,7 +56,8 @@ function handleCheckDeviceStatus($pdo) {
                 "data"    => [
                     "is_registered" => true,
                     "user_id"       => $row['user_id'],
-                    "user_name"     => $row['user_name']
+                    "user_name"     => $row['user_name'],
+                    "role"          => $row['role'] ?? ''
                 ]
             ], JSON_UNESCAPED_UNICODE);
         } else {
@@ -92,7 +95,7 @@ function handleSaveRecord($pdo, $data) {
 
     // ตรวจสอบว่า device_id นี้ได้รับอนุมัติจาก Admin หรือไม่
     try {
-        $stmt_check = $pdo->prepare("SELECT user_id, user_name FROM users_devices WHERE device_id = :device_id LIMIT 1");
+        $stmt_check = $pdo->prepare("SELECT user_id, user_name, role FROM users_devices WHERE device_id = :device_id LIMIT 1");
         $stmt_check->execute([':device_id' => $device_id]);
         $device_info = $stmt_check->fetch();
 
@@ -107,15 +110,17 @@ function handleSaveRecord($pdo, $data) {
 
         $user_id   = $device_info['user_id'];
         $user_name = $device_info['user_name'];
+        $role      = $device_info['role'] ?? '';
 
         $stmt = $pdo->prepare("
-            INSERT INTO attendance_logs (user_id, user_name, device_id, type, latitude, longitude, distance_meters)
-            VALUES (:user_id, :user_name, :device_id, :type, :latitude, :longitude, :distance_meters)
+            INSERT INTO attendance_logs (user_id, user_name, role, device_id, type, latitude, longitude, distance_meters)
+            VALUES (:user_id, :user_name, :role, :device_id, :type, :latitude, :longitude, :distance_meters)
         ");
 
         $stmt->execute([
             ':user_id'         => $user_id,
             ':user_name'       => $user_name,
+            ':role'            => $role,
             ':device_id'       => $device_id,
             ':type'            => $type,
             ':latitude'        => $latitude,
